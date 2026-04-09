@@ -1,0 +1,83 @@
+version: "3.9"
+
+services:
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: fraudshield-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: fraudshield-kafka
+    depends_on: [zookeeper]
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,PLAINTEXT_INTERNAL://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_INTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT_INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+
+  fraud-api:
+    build: { context: ., dockerfile: Dockerfile }
+    container_name: fraudshield-api
+    ports: ["8000:8000"]
+    volumes:
+      - ./models/saved:/app/models/saved
+      - ./data:/app/data
+    depends_on: [kafka]
+    command: uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  kafka-producer:
+    build: { context: ., dockerfile: Dockerfile }
+    container_name: fraudshield-producer
+    depends_on: [kafka]
+    command: python streaming/kafka_producer.py --bootstrap kafka:29092 --rate 20 --burst
+
+  kafka-consumer:
+    build: { context: ., dockerfile: Dockerfile }
+    container_name: fraudshield-consumer
+    depends_on: [kafka, fraud-api]
+    volumes:
+      - ./models/saved:/app/models/saved
+    command: python streaming/kafka_consumer.py --bootstrap kafka:29092
+
+  streamlit:
+    build: { context: ., dockerfile: Dockerfile }
+    container_name: fraudshield-streamlit
+    ports: ["8501:8501"]
+    volumes:
+      - ./models/saved:/app/models/saved
+      - ./data:/app/data
+    command: streamlit run streamlit_app/app.py --server.address 0.0.0.0 --server.port 8501
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.9.2
+    container_name: fraudshield-mlflow
+    ports: ["5000:5000"]
+    volumes: ["./mlruns:/mlflow/mlruns"]
+    command: mlflow server --host 0.0.0.0 --port 5000 --backend-store-uri /mlflow/mlruns
+
+  dashboard:
+    image: node:20-alpine
+    container_name: fraudshield-dashboard
+    working_dir: /app
+    ports: ["3000:3000"]
+    volumes: ["./dashboard:/app"]
+    command: sh -c "npm install && npm start"
+    environment:
+      - REACT_APP_WS_URL=ws://localhost:8000/ws/stream
+      - REACT_APP_API_URL=http://localhost:8000

@@ -1,0 +1,23 @@
+artifact_path: file:///C:/Users/punna/Downloads/transacfraud/mlruns/2/models/m-e36ef756b95b420daed8356e301b456b/artifacts
+flavors:
+  python_function:
+    env:
+      conda: conda.yaml
+      virtualenv: python_env.yaml
+    loader_module: mlflow.sklearn
+    model_path: model.pkl
+    predict_fn: predict
+    python_version: 3.11.9
+  sklearn:
+    code: null
+    pickled_model: model.pkl
+    serialization_format: cloudpickle
+    sklearn_version: 1.8.0
+    skops_trusted_types: null
+mlflow_version: 3.10.1
+model_id: m-e36ef756b95b420daed8356e301b456b
+model_size_bytes: 2310100
+model_uuid: m-e36ef756b95b420daed8356e301b456b
+prompts: null
+run_id: b70ee9cc89e0420a83328fe5b8b205db
+utc_time_created: '2026-04-07 09:10:35.505951'
