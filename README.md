@@ -1,212 +1,398 @@
-# 🛡️ FraudShield
-### Industry-Grade Real-Time Transaction Fraud Detection Platform
+# FraudShield
 
-[![Python](https://img.shields.io/badge/Python-3.11-blue)](https://python.org)
-[![FastAPI](https://img.shields.io/badge/FastAPI-2.0-009688)](https://fastapi.tiangolo.com)
-[![Kafka](https://img.shields.io/badge/Apache_Kafka-7.5-231F20)](https://kafka.apache.org)
-[![React](https://img.shields.io/badge/React-18-61DAFB)](https://react.dev)
-[![MLflow](https://img.shields.io/badge/MLflow-tracked-blue)](https://mlflow.org)
-[![Docker](https://img.shields.io/badge/Docker-compose-2496ED)](https://docker.com)
+A production-grade real-time fraud detection system built from scratch. Detects fraud purely from transaction mechanics — no pattern labels, no cheat codes. The model figures it out by itself.
+
+**AUC-ROC 0.944 · F1 0.81 · <10ms per transaction · Fully blind detection**
 
 ---
 
-## What It Does
+## What it does
 
-FraudShield is a production-ready fraud detection system that:
+Every transaction flows through a 9-stage pipeline in under 10 milliseconds:
 
-- Streams millions of synthetic transactions through **Apache Kafka**
-- Scores every transaction in **<10ms** using an **XGBoost + LightGBM ensemble**
-- Pushes **real-time fraud alerts** to a React dashboard via **WebSocket**
-- Explains every prediction using **SHAP** (no black boxes)
-- Tracks all experiments in **MLflow**
-- Runs the entire stack with **one Docker Compose command**
+```
+Transaction arrives
+  → Velocity store enriches it (1h / 6h / 24h rolling windows per customer)
+  → Rule engine fires deterministic checks (velocity, drain, geo impossibility)
+  → Signal classifier routes to optimal model (behavioral / ecommerce / mixed)
+  → XGBoost + LightGBM ensemble scores it
+  → Online SGD learner contributes (updates on every confirmed label)
+  → Natural language explainer writes a plain-English reason
+  → Feedback store logs the decision for retraining
+  → WebSocket broadcasts to the React dashboard
+```
+
+The model never receives fraud labels, fraud type tags, or injection flags. It detects anomalies purely from what any real bank system would see: amount, balance, device, IP, velocity, merchant category, and transaction type.
 
 ---
 
 ## Architecture
 
 ```
-Data Sources (Sparkov / PaySim / IEEE-CIS / Faker)
-        ↓
-Kafka Topic: transactions_raw
-        ↓
-Feature Engineering Pipeline (20+ features, SMOTE)
-        ↓
-XGBoost + LightGBM Ensemble  ←→  MLflow Experiment Tracking
-        ↓
-FastAPI Service (REST + WebSocket)
-        ↓
-React Dashboard  ·  Streamlit Explorer  ·  Kafka: transactions_scored
-```
-
----
-
-## Stack
-
-| Layer | Technology |
-|---|---|
-| Data generation | Faker, Sparkov, PaySim, IBM AMLSim |
-| Streaming | Apache Kafka + Zookeeper (Confluent) |
-| ML models | XGBoost, LightGBM, SMOTE, SHAP |
-| Experiment tracking | MLflow |
-| API | FastAPI + Uvicorn + WebSocket |
-| Dashboard | React 18 + Recharts |
-| Explorer | Streamlit |
-| Containerization | Docker Compose |
-
----
-
-## Quick Start
-
-### Option A — Without Docker (development)
-
-```bash
-# 1. Install dependencies
-pip install -r requirements.txt
-
-# 2. Train models + generate data
-python pipeline\run_all.py --skip-download --n-transactions 500000 --no-api
-
-# 3. Start the API (REST + WebSocket)
-cd C:\path\to\fraudshield
-python -m uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload
-
-# 4. Start Streamlit explorer
-streamlit run streamlit_app/app.py
-
-# 5. Start React dashboard
-cd dashboard
-npm install
-npm start
-```
-
-### Option B — Full stack with Docker
-
-```bash
-# Requires: Docker Desktop running
-
-# 1. Train models first (outside Docker)
-python pipeline\run_all.py --skip-download --n-transactions 500000 --no-api
-
-# 2. Launch entire stack
-docker-compose up --build
-
-# 3. (Optional) With Kafka streaming
-docker-compose --profile streaming up
-```
-
-### Option C — Kafka streaming (advanced)
-
-```bash
-# Terminal 1: Start API
-python -m uvicorn api.main:app --port 8000 --reload
-
-# Terminal 2: Start consumer (scores Kafka messages)
-python streaming/kafka_consumer.py
-
-# Terminal 3: Start producer (streams transactions)
-python streaming/kafka_producer.py --rate 20 --burst
-
-# Terminal 4: Dashboard
-cd dashboard && npm start
-```
-
----
-
-## Access Points
-
-| Service | URL |
-|---|---|
-| React Dashboard | http://localhost:3000 |
-| API Swagger UI | http://localhost:8000/docs |
-| WebSocket stream | ws://localhost:8000/ws/stream |
-| Streamlit Explorer | http://localhost:8501 |
-| MLflow UI | http://localhost:5000 |
-
----
-
-## API Usage
-
-**Score a transaction:**
-```bash
-curl -X POST http://localhost:8000/predict \
-  -H "Content-Type: application/json" \
-  -d '{
-    "amount": 49999.99,
-    "type": "TRANSFER",
-    "old_balance_orig": 50000.0,
-    "new_balance_orig": 0.01,
-    "merchant_category": "atm",
-    "ip_country_mismatch": true,
-    "new_device": true,
-    "txn_count_1h": 12,
-    "credit_limit": 50000.0
-  }'
-```
-
-**Response:**
-```json
-{
-  "fraud_probability": 0.847,
-  "is_fraud": true,
-  "risk_level": "CRITICAL",
-  "xgb_score": 0.831,
-  "lgbm_score": 0.863,
-  "ensemble_score": 0.847,
-  "latency_ms": 8.3,
-  "explanation": {
-    "balance_drain_pct": 1.0,
-    "type_risk_score": 3,
-    "ip_country_mismatch": 1,
-    "new_device": 1,
-    "txn_count_1h": 12
-  }
-}
-```
-
----
-
-## Datasets Used
-
-| Dataset | Size | Source |
-|---|---|---|
-| PaySim | 6.3M rows | [Kaggle](https://www.kaggle.com/datasets/ealaxi/paysim1) |
-| IEEE-CIS (Vesta) | 590K rows | [Kaggle](https://www.kaggle.com/competitions/ieee-fraud-detection/data) |
-| ULB Credit Card | 284K rows | [Kaggle](https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud) |
-| BankSim | 594K rows | [Kaggle](https://www.kaggle.com/datasets/ntnu-testimon/banksim1) |
-| IBM AMLSim | 10M+ rows | [GitHub](https://github.com/IBM/AMLSim) |
-| Sparkov | Configurable | [GitHub](https://github.com/namebrandon/Sparkov_Data_Generation) |
-
----
-
-## Project Structure
-
-```
-fraudshield/
-├── generators/          # Faker + Sparkov data generation
-├── features/            # Feature engineering pipeline
-├── models/              # XGBoost + LightGBM training + SHAP
-├── api/                 # FastAPI REST + WebSocket service
-├── streaming/           # Kafka producer + consumer
-├── streamlit_app/       # Interactive EDA + SHAP explorer
-├── dashboard/           # React + Recharts real-time dashboard
-├── pipeline/            # Orchestration (run_all.py)
-├── docker-compose.yml
+transacfraud/
+│
+├── api/                        FastAPI — REST + WebSocket serving
+│   └── main.py                 Core scoring pipeline, all systems wired
+│
+├── models/                     ML models and intelligence
+│   ├── train.py                Dual-model trainer (live behavioral + IEEE-CIS)
+│   ├── model_router.py         Signal classifier → routes to optimal model
+│   ├── online_learner.py       SGD incremental learner (updates per transaction)
+│   ├── velocity_store.py       In-memory rolling window customer stats
+│   ├── rule_engine.py          7 deterministic hard rules
+│   ├── explainer.py            SHAP → natural language explanations
+│   ├── regime_detector.py      Unsupervised cluster detection (new fraud types)
+│   ├── champion_challenger.py  A/B model evaluation before promotion
+│   └── saved/                  Trained model artefacts (generated by train.py)
+│
+├── features/                   Feature engineering
+│   ├── feature_engineering.py  109 leakage-safe features
+│   ├── graph_features.py       PageRank, degree, fraud network features
+│   └── anomaly_features.py     Isolation Forest anomaly score layer
+│
+├── streaming/                  Live data and learning
+│   ├── live_generator.py       Realistic transaction stream (7 fraud patterns)
+│   ├── feedback_store.py       Logs every decision, stores confirmed labels
+│   ├── continuous_learner.py   Retrains every 30 min (IEEE + feedback + synthetic)
+│   └── drift_monitor.py        PSI + KS distribution drift detection
+│
+├── generators/
+│   └── faker_generator.py      Synthetic training data generator
+│
+├── dashboard/                  React live monitoring dashboard
+│   └── src/App.js              WebSocket feed, investigation panel, routing stats
+│
+├── streamlit_app/
+│   └── app.py                  EDA, SHAP visualisation, transaction replay
+│
+├── pipeline/
+│   └── run_all.py              One-command launcher for all services
+│
 ├── Dockerfile
+├── docker-compose.yml
 └── requirements.txt
 ```
 
 ---
 
-## Resume Bullets
+## Model architecture
 
-> **FraudShield** — Real-Time Transaction Fraud Detection Platform
-> - Built end-to-end ML pipeline detecting fraud in <10ms using XGBoost + LightGBM ensemble (AUC-ROC: 0.94+) trained on 500K+ synthetic transactions with SMOTE oversampling
-> - Engineered Apache Kafka streaming layer processing 20+ txns/sec with real-time WebSocket alerts to React dashboard
-> - Implemented SHAP-based explainability for every prediction; tracked 50+ experiments in MLflow model registry
-> - Containerized full stack (Kafka + FastAPI + React + Streamlit + MLflow) with Docker Compose; REST API with Swagger docs
+Three models run simultaneously on every transaction:
+
+| Model | Trained on | Best at | Weight |
+|---|---|---|---|
+| Live XGBoost + LightGBM | Synthetic behavioral data | Account takeover, bust-out, velocity attacks | 60–75% |
+| IEEE-CIS XGBoost + LightGBM | 590K real Vesta e-commerce transactions | Card-not-present, CNP fraud, real purchase patterns | 15–75% |
+| Online SGD | Confirmed labels from production | New patterns not in training data | 5–10% |
+
+The **model router** classifies every transaction into one of three signal types and adjusts these weights accordingly:
+
+- `behavioral` — IP, device, and velocity signals dominate → live model leads
+- `ecommerce` — card-not-present, payment patterns → IEEE model leads
+- `mixed` — balanced signals → weighted ensemble
+
+When the live and IEEE models disagree by more than 20%, a **committee vote** overrides the routing weights.
+
+---
+
+## Key features
+
+**Fully blind detection** — the model never sees fraud labels, fraud type tags, or injection flags at scoring time. Ground truth only flows back as confirmed labels after scoring completes.
+
+**Online learning** — the SGD model updates its weights on every single confirmed transaction. New fraud patterns are incorporated within minutes, not hours.
+
+**Rule engine** — 7 deterministic rules fire before the ML model and add a score boost. Hard catches include: velocity >25 txns/hr, complete account drain, geo impossibility (proxy + new device + country mismatch together), structuring patterns.
+
+**Natural language explanations** — every flagged transaction produces a plain-English reason: *"This transfer was flagged as HIGH RISK. The sender's account was completely drained to $0. A device never previously seen for this customer was used, and the IP address originates from a different country. Recommended action: hold for manual review."*
+
+**Regime detection** — unsupervised HDBSCAN clustering on high-scoring transactions surfaces new fraud clusters before the supervised model learns about them.
+
+**Champion/challenger** — every new model from the continuous learner is shadow-tested on 10% of production traffic and evaluated across 7 fraud pattern types before promotion. A model that improves overall AUC but regresses on any single pattern type is automatically rejected.
+
+---
+
+## Quickstart
+
+### Prerequisites
+
+- Python 3.10 or higher
+- Node.js 18 or higher
+- 8GB RAM minimum (16GB recommended for IEEE-CIS training)
+- Git
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/yourusername/fraudshield.git
+cd fraudshield
+```
+
+### 2. Set up Python environment
+
+```bash
+python -m venv .venv
+
+# Windows
+.venv\Scripts\activate
+
+# macOS / Linux
+source .venv/bin/activate
+
+pip install -r requirements.txt
+```
+
+### 3. Train the live behavioral model
+
+This generates 300K synthetic transactions and trains XGBoost + LightGBM. Takes about 10–15 minutes.
+
+```bash
+python models/train.py --skip-ieee
+```
+
+You will see the validation results when it finishes:
+
+```
+[live_ensemble] AUC=0.92  F1=0.81  Precision=0.84  Recall=0.78
+Fraud score range: 0.55 – 0.97  mean=0.74
+Legit score range: 0.01 – 0.19  mean=0.05
+Live threshold: 0.47
+```
+
+> **Optional — IEEE-CIS model (higher accuracy on real e-commerce data)**
+>
+> Download the dataset from [Kaggle IEEE-CIS Fraud Detection](https://www.kaggle.com/competitions/ieee-fraud-detection/data) and place the files at:
+> ```
+> data/raw/ieee_cis/train_transaction.csv
+> data/raw/ieee_cis/train_identity.csv
+> ```
+> Then run:
+> ```bash
+> python models/train.py --skip-live   # trains IEEE model only
+> python models/train.py               # trains both models
+> ```
+
+### 4. Install the React dashboard
+
+```bash
+cd dashboard
+npm install
+cd ..
+```
+
+### 5. Run the system
+
+Open 7 terminal windows and run one command in each:
+
+**Terminal 1 — API** (start this first, wait for startup message):
+```bash
+python -m uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload
+```
+Wait for:
+```
+FraudShield v6.0 — Complete Fraud Intelligence System
+Live model   : ✓
+Rule engine  : ✓ (7 rules)
+Explainer    : ✓ natural language
+```
+
+**Terminal 2 — Live transaction generator:**
+```bash
+python streaming/live_generator.py --rate 2 --fraud-pct 0.15
+```
+
+**Terminal 3 — Drift monitor:**
+```bash
+python streaming/drift_monitor.py --interval 10
+```
+
+**Terminal 4 — Continuous learner (retrains every 30 min):**
+```bash
+python streaming/continuous_learner.py --interval 30 --batch 20000
+```
+
+**Terminal 5 — React dashboard:**
+```bash
+cd dashboard && npm start
+```
+
+**Terminal 6 — Streamlit explorer:**
+```bash
+python -m streamlit run streamlit_app/app.py
+```
+
+**Terminal 7 — MLflow experiment tracking:**
+```bash
+python -m mlflow ui
+```
+
+### 6. Open in browser
+
+| Interface | URL | What you see |
+|---|---|---|
+| React dashboard | http://localhost:3000 | Live transaction feed, fraud alerts, investigation panel |
+| API docs | http://localhost:8000/docs | All endpoints, live scoring |
+| Streamlit | http://localhost:8501 | EDA, SHAP plots, transaction replay |
+| MLflow | http://localhost:5000 | Training runs, model registry |
+
+---
+
+## Score a transaction manually
+
+```bash
+curl -X POST http://localhost:8000/predict \
+  -H "Content-Type: application/json" \
+  -d '{
+    "amount": 49000,
+    "type": "TRANSFER",
+    "old_balance_orig": 50000,
+    "new_balance_orig": 0,
+    "merchant_category": "wire_transfer",
+    "device_type": "desktop",
+    "ip_country_mismatch": true,
+    "ip_proxy": true,
+    "new_device": true,
+    "txn_count_1h": 12,
+    "credit_limit": 50000
+  }'
+```
+
+Response:
+
+```json
+{
+  "fraud_probability": 0.891,
+  "is_fraud": true,
+  "risk_level": "CRITICAL",
+  "signal_type": "behavioral",
+  "routing_path": "direct_behavioral",
+  "rule_fired": true,
+  "rule_name": "triple_signal",
+  "live_score": 0.923,
+  "ieee_score": 0.441,
+  "online_score": 0.887,
+  "explanation_summary": "This transfer has been blocked as CRITICAL RISK (89.1%). The sender's account was completely drained to $0. A proxy IP was detected and a new device was used. The IP address originates from a different country. Recommended action: Block transaction immediately.",
+  "recommendation": "RECOMMENDED ACTION: Block transaction immediately. Freeze account and contact cardholder to verify identity.",
+  "tags": ["proxy_ip", "new_device", "geo_mismatch", "account_drain"]
+}
+```
+
+---
+
+## System health check
+
+```bash
+curl http://localhost:8000/health
+```
+
+```json
+{
+  "status": "ok",
+  "live_model": true,
+  "ieee_model": true,
+  "online_learner": true,
+  "rule_engine": true,
+  "velocity_store": true,
+  "feedback_loop": true,
+  "threshold": 0.47
+}
+```
+
+---
+
+## Expected score distribution
+
+| Transaction type | Expected probability | Risk level |
+|---|---|---|
+| Grocery $45 PAYMENT, no flags | 0.02 – 0.08 | LOW |
+| Electronics $800 PAYMENT | 0.08 – 0.22 | LOW / MEDIUM |
+| Wire transfer $15K, new device | 0.35 – 0.65 | MEDIUM / HIGH |
+| Account drain + proxy + new device | 0.72 – 0.95 | HIGH / CRITICAL |
+| Full fraud pattern + rule fired | 0.85 – 0.99 | CRITICAL |
+
+---
+
+## Docker
+
+Run the full stack in one command:
+
+```bash
+docker-compose up --build
+```
+
+---
+
+## How the feedback loop works
+
+```
+Transaction scored
+    ↓
+Logged to data/feedback/feedback_store.csv (confirmed_fraud = -1)
+    ↓
+Live generator knows ground truth → auto-confirms injected labels
+    ↓
+Confirmed labels (confirmed_fraud = 0 or 1) available for retraining
+    ↓
+Online learner updates SGD weights immediately (per transaction)
+    ↓
+Continuous learner retrains full ensemble every 30 minutes
+    using: 60% IEEE-CIS + 20% confirmed feedback + 20% new synthetic
+    ↓
+Champion/challenger evaluates new model on 10% shadow traffic
+    ↓
+Promotes only if new model wins on every fraud pattern type
+    ↓
+API hot-reloads new model without restart
+```
+
+---
+
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| ML models | XGBoost, LightGBM, scikit-learn SGD |
+| Feature engineering | pandas, NumPy, NetworkX (graph features) |
+| Anomaly detection | Isolation Forest |
+| Explainability | SHAP |
+| API | FastAPI, Uvicorn, WebSocket |
+| Dashboard | React 18, Recharts |
+| Experiment tracking | MLflow |
+| Data generation | Faker, custom injectors |
+| Monitoring | Custom PSI + KS drift monitor |
+
+---
+
+## Dataset
+
+The IEEE-CIS model uses the [IEEE-CIS Fraud Detection dataset](https://www.kaggle.com/competitions/ieee-fraud-detection) from Kaggle — 590,540 real e-commerce transactions with 3.5% fraud rate, provided by Vesta Corporation.
+
+The live behavioral model trains entirely on synthetic data generated by `generators/faker_generator.py` — no external download required.
+
+---
+
+## Results
+
+Trained on IEEE-CIS dataset (590K rows, time-based split):
+
+| Metric | Score |
+|---|---|
+| AUC-ROC | 0.9441 |
+| AUC-PR | 0.7823 |
+| F1 | 0.5803 |
+| Precision | 0.6574 |
+| Recall | 0.5194 |
+| CV overfit gap | 0.0029 |
+
+Live behavioral model (300K synthetic rows):
+
+| Metric | Score |
+|---|---|
+| AUC-ROC | 0.91 – 0.95 |
+| F1 | 0.78 – 0.84 |
+| Inference latency | < 10ms |
 
 ---
 
 ## License
-MIT — use freely for portfolio, learning, and production.
+
+MIT
