@@ -248,7 +248,9 @@ class ChampionChallenger:
     def _promote_challenger(self):
         """Atomically swap challenger → champion."""
         for fname in ["xgb_model.pkl","lgbm_model.pkl",
-                      "feature_cols.pkl","threshold.json","metrics.json"]:
+                      "feature_cols.pkl","metrics.json"]:
+            # threshold.json intentionally excluded — inference threshold
+            # is manually calibrated and must survive model promotions
             src = CHALL_DIR / fname
             dst = MODEL_DIR / fname
             if src.exists():

@@ -136,6 +136,8 @@ def inject_account_takeover(txn: dict) -> dict:
     txn["txn_count_1h"]         = random.randint(3, 8)
     txn["amount"]               = round(txn["credit_limit"] * random.uniform(0.7, 1.0), 2)
     txn["new_balance_orig"]     = 0.0
+    txn["type"]                 = random.choice(["TRANSFER", "CASH_OUT"])
+    txn["merchant_category"]    = random.choice(["wire_transfer", "atm", "crypto_exchange"])
     txn["fraud_type"]           = "account_takeover"
     return txn
 
@@ -144,7 +146,9 @@ def inject_card_not_present(txn: dict) -> dict:
     txn["device_type"]          = "desktop"
     txn["ip_proxy"]             = True
     txn["ip_country_mismatch"]  = random.random() < 0.7
+    txn["new_device"]           = random.random() < 0.50
     txn["merchant_category"]    = random.choice(["online_retail","electronics","crypto_exchange"])
+    txn["type"]                 = "PAYMENT"
     txn["amount"]               = round(random.uniform(500, 3000), 2)
     txn["fraud_type"]           = "card_not_present"
     return txn
@@ -156,6 +160,10 @@ def inject_bust_out(txn: dict) -> dict:
     txn["new_balance_orig"]     = 0.0
     txn["old_balance_orig"]     = txn["amount"]
     txn["txn_count_1h"]         = random.randint(5, 15)
+    txn["new_device"]           = True                          # almost always new device
+    txn["ip_country_mismatch"]  = random.random() < 0.55       # often cross-border
+    txn["ip_proxy"]             = random.random() < 0.30       # sometimes proxy
+    txn["type"]                 = random.choice(["CASH_OUT","TRANSFER"])
     txn["fraud_type"]           = "bust_out"
     return txn
 
@@ -163,7 +171,11 @@ def inject_velocity_attack(txn: dict) -> dict:
     """Many small transactions in rapid succession."""
     txn["txn_count_1h"]         = random.randint(15, 30)
     txn["amount"]               = round(random.uniform(50, 500), 2)
+    txn["ip_proxy"]             = random.random() < 0.55
     txn["ip_country_mismatch"]  = random.random() < 0.5
+    txn["new_device"]           = random.random() < 0.40
+    txn["type"]                 = random.choice(["PAYMENT", "CASH_OUT"])
+    txn["merchant_category"]    = random.choice(["online_retail", "atm", "gambling"])
     txn["fraud_type"]           = "velocity_attack"
     return txn
 
@@ -174,24 +186,40 @@ def inject_synthetic_identity(txn: dict) -> dict:
     txn["ip_proxy"]             = True
     txn["txn_count_1h"]         = random.randint(8, 20)
     txn["amount"]               = round(txn["credit_limit"] * random.uniform(0.8, 1.0), 2)
+    txn["new_balance_orig"]     = 0.0
+    txn["type"]                 = "TRANSFER"
+    txn["merchant_category"]    = random.choice(["wire_transfer", "crypto_exchange"])
     txn["fraud_type"]           = "synthetic_identity"
     return txn
 
 def inject_money_mule(txn: dict) -> dict:
     """Round-number transfers to money mule accounts."""
+    cl = txn["credit_limit"]
+    # Use amounts that will actually drain the account meaningfully
+    round_amounts = [a for a in [500,1000,2000,5000,10000,15000,20000] if a <= cl]
     txn["type"]                 = "TRANSFER"
-    txn["amount"]               = round(random.choice([500,1000,2000,5000,10000]) * 1.0, 2)
+    txn["amount"]               = float(random.choice(round_amounts) if round_amounts
+                                        else round(cl * 0.6, 2))
     txn["ip_country_mismatch"]  = True
+    txn["ip_proxy"]             = random.random() < 0.50
+    txn["new_device"]           = random.random() < 0.40
     txn["merchant_category"]    = "wire_transfer"
-    txn["new_balance_orig"]     = 0.0
+    txn["old_balance_orig"]     = txn["amount"]   # account holds exactly this amount
+    txn["new_balance_orig"]     = 0.0             # fully drained
     txn["fraud_type"]           = "money_mule"
     return txn
 
 def inject_merchant_collusion(txn: dict) -> dict:
-    """Merchant and cardholder working together."""
-    txn["amount"]               = round(random.uniform(1000, 8000), 2)
-    txn["txn_count_1h"]         = random.randint(3, 7)
-    txn["new_balance_dest"]     = txn["amount"] * random.uniform(10, 50)
+    """Merchant and cardholder working together — inflated charges."""
+    txn["amount"]               = round(random.uniform(1500, 8000), 2)
+    txn["txn_count_1h"]         = random.randint(4, 9)
+    txn["new_device"]           = random.random() < 0.40
+    txn["ip_proxy"]             = random.random() < 0.25
+    # Same merchant receives inflated amounts repeatedly
+    txn["merchant_id"]          = "M999"   # fixed merchant = detectable pattern
+    txn["new_balance_dest"]     = txn["amount"] * random.uniform(15, 60)
+    txn["merchant_category"]    = random.choice(["electronics","online_retail","travel"])
+    txn["type"]                 = "PAYMENT"
     txn["fraud_type"]           = "merchant_collusion"
     return txn
 

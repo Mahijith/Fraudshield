@@ -1,0 +1,12 @@
+{
+  "ensemble_auc_roc": 0.9123,
+  "ensemble_auc_pr": 0.4031,
+  "ensemble_f1": 0.4018,
+  "ensemble_precision": 0.3475,
+  "ensemble_recall": 0.4761,
+  "optimal_threshold": 0.8946,
+  "train_rows": 117219,
+  "val_rows": 26906,
+  "n_features": 45,
+  "retrained_at": "2026-05-01T04:41:51.859394+00:00"
+}

@@ -67,7 +67,7 @@ class VelocityRule(Rule):
         super().__init__(
             name=f"velocity_{threshold}_{window}",
             description=f"Customer exceeded {threshold} transactions in {window}",
-            priority=1, action="BLOCK", score=0.15, enabled=True,
+            priority=1, action="BLOCK", score=0.20, enabled=True,
         )
         self.threshold = threshold
         self.vel_key   = f"v_txn_count_{window}"
@@ -89,14 +89,14 @@ class AccountDrainRule(Rule):
         super().__init__(
             name="account_drain",
             description="Account completely drained in single transaction",
-            priority=2, action="BLOCK", score=0.20, enabled=True,
+            priority=2, action="BLOCK", score=0.35, enabled=True,
         )
 
     def evaluate(self, txn: dict, vel: dict) -> Optional[RuleResult]:
         ob  = float(txn.get("old_balance_orig", 0))
         nb  = float(txn.get("new_balance_orig", 1))
         amt = float(txn.get("amount", 0))
-        if ob > 5000 and nb == 0 and amt >= ob * 0.98:
+        if ob > 500 and nb == 0 and amt >= ob * 0.95:
             return RuleResult(
                 fired=True, rule_name=self.name, rule_score=self.score,
                 reason=f"Account balance of ${ob:,.0f} completely drained to $0",
@@ -111,7 +111,7 @@ class TripleSignalRule(Rule):
         super().__init__(
             name="triple_signal",
             description="Three or more strong fraud signals present simultaneously",
-            priority=3, action="BLOCK", score=0.15, enabled=True,
+            priority=3, action="BLOCK", score=0.25, enabled=True,
         )
 
     def evaluate(self, txn: dict, vel: dict) -> Optional[RuleResult]:
@@ -127,7 +127,7 @@ class TripleSignalRule(Rule):
            txn.get("merchant_category") in ["wire_transfer","crypto_exchange","atm"]:
             signals.append("high-risk transfer")
 
-        if len(signals) >= 4:
+        if len(signals) >= 3:
             return RuleResult(
                 fired=True, rule_name=self.name, rule_score=self.score,
                 reason=f"Three simultaneous fraud signals: {', '.join(signals)}",
@@ -137,26 +137,23 @@ class TripleSignalRule(Rule):
 
 
 class LargeNightTransferRule(Rule):
-    """Fires on large transfers during overnight hours."""
+    """Fires on large high-risk transfers regardless of time of day."""
     def __init__(self, amount_threshold=25000):
         super().__init__(
             name=f"large_night_transfer_{amount_threshold//1000}k",
-            description=f"Transfer >${amount_threshold//1000}K during overnight hours",
+            description=f"Transfer >${amount_threshold//1000}K — large high-risk transfer",
             priority=4, action="ESCALATE", score=0.10, enabled=True,
         )
         self.threshold = amount_threshold
 
     def evaluate(self, txn: dict, vel: dict) -> Optional[RuleResult]:
-        from datetime import datetime
-        hour   = datetime.now().hour
         amount = float(txn.get("amount", 0))
         ttype  = txn.get("type", "")
-        is_night = hour < 6 or hour >= 23
-
-        if is_night and amount >= self.threshold and ttype in ["TRANSFER","CASH_OUT"]:
+        if amount >= self.threshold and ttype in ["TRANSFER","CASH_OUT"]:
             return RuleResult(
                 fired=True, rule_name=self.name, rule_score=self.score,
-                reason=f"${amount:,.0f} {ttype} at {hour:02d}:00 — overnight large transfer",
+                reason=f"${amount:,.0f} {ttype} exceeds large-transfer threshold of "
+                       f"${self.threshold:,}",
                 action=self.action,
             )
         return None
@@ -168,7 +165,7 @@ class RepeatFraudCustomerRule(Rule):
         super().__init__(
             name="repeat_fraud_customer",
             description="Customer has previous confirmed fraud flags",
-            priority=5, action="ESCALATE", score=0.15, enabled=True,
+            priority=5, action="ESCALATE", score=0.20, enabled=True,
         )
 
     def evaluate(self, txn: dict, vel: dict) -> Optional[RuleResult]:
@@ -214,40 +211,36 @@ class GeoImpossibilityRule(Rule):
         super().__init__(
             name="geo_impossibility",
             description="Transactions from different countries in impossible timeframe",
-            priority=2, action="BLOCK", score=0.25, enabled=True,
+            priority=2, action="BLOCK", score=0.35, enabled=True,
         )
         self._customer_locations = {}
         self._lock = threading.Lock()
 
     def evaluate(self, txn: dict, vel: dict) -> Optional[RuleResult]:
-        # Requires: ip_country_mismatch + ip_proxy + new_device together
-        # This combination is nearly impossible for legitimate users
-        # Avoids false fires on synthetic data with independent mismatch flags
-        if not (txn.get("ip_country_mismatch") and
-                txn.get("ip_proxy") and
-                txn.get("new_device")):
-            return None
-        cid = txn.get("customer_id", "")
-        if not cid:
-            return None
-        now = time.time()
-        with self._lock:
-            last = self._customer_locations.get(cid)
-            self._customer_locations[cid] = now
-            if len(self._customer_locations) > 100000:
-                cutoff = now - 3600
-                self._customer_locations = {
-                    k:v for k,v in self._customer_locations.items() if v > cutoff}
+        # Fires on ip_proxy + new_device + ip_country_mismatch together
+        # This triple combination is near-impossible for legitimate users
+        # No repeat-customer check needed — the combination alone is sufficient
+        has_proxy   = txn.get("ip_proxy", False)
+        has_new_dev = txn.get("new_device", False)
+        has_geo     = txn.get("ip_country_mismatch", False)
 
-        # Only fire if the SAME customer had a previous transaction very recently
-        if last and (now - last) < 600:  # within 10 minutes
-            elapsed = int(now - last)
+        # Strong: all three present
+        if has_proxy and has_new_dev and has_geo:
             return RuleResult(
                 fired=True, rule_name=self.name, rule_score=self.score,
-                reason=f"Proxy IP + new device + geo mismatch seen {elapsed}s after "
-                       f"previous transaction — high-confidence account takeover",
+                reason="Proxy IP + new device + geo mismatch — high-confidence account takeover",
                 action=self.action,
             )
+        # Moderate: two of three present with high-risk transfer
+        if sum([has_proxy, has_new_dev, has_geo]) >= 2:
+            ttype = txn.get("type", "")
+            cat   = txn.get("merchant_category", "")
+            if ttype in ["TRANSFER","CASH_OUT"] and                cat in ["wire_transfer","crypto_exchange","atm"]:
+                return RuleResult(
+                    fired=True, rule_name=self.name, rule_score=round(self.score * 0.7, 2),
+                    reason=f"Two geo/device anomalies with high-risk {ttype} to {cat}",
+                    action="ESCALATE",
+                )
         return None
 
 

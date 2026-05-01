@@ -284,8 +284,17 @@ def train_live_model():
         ("live_feature_cols.pkl", "feature_cols.pkl"),
     ]:
         shutil.copy2(str(MODELS_DIR/src), str(MODELS_DIR/dst))
-    (MODELS_DIR/"threshold.json").write_text(
-        json.dumps({"threshold": round(thr, 4)}))
+    # Save training threshold for reference only
+    # NEVER overwrite threshold.json — that is the manually calibrated
+    # inference threshold set separately and must survive retraining
+    _inf_thr_path = MODELS_DIR / "threshold.json"
+    if not _inf_thr_path.exists():
+        # Only create it if it doesn't exist yet (first time setup)
+        _inf_thr_path.write_text(json.dumps({"threshold": 0.35}))
+        print(f"[✓] threshold.json created with inference default: 0.35")
+    else:
+        existing = json.loads(_inf_thr_path.read_text())["threshold"]
+        print(f"[✓] threshold.json kept at {existing} (not overwritten by training)")
 
     print(f"\n[✓] Live model saved | threshold={thr:.4f}")
     return xgb, lgbm, feat_cols, thr, metrics

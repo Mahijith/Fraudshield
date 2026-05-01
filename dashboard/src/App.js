@@ -223,11 +223,15 @@ export default function App(){
 
   const wsRef      = useRef(null);
   const pausedRef  = useRef(false);
+  const maxTxnsRef = useRef(100);   // always current cap — safe inside WS closure
+  const txnCountRef= useRef(0);     // always current count — safe inside WS closure
   const chartBuf   = useRef([]);
   const typeRef    = useRef({});
   const routeRef   = useRef({});
 
   useEffect(()=>{pausedRef.current=paused;},[paused]);
+  // Keep refs in sync with state so WS closures never read stale values
+  useEffect(()=>{maxTxnsRef.current=maxTxns;},[maxTxns]);
 
   useEffect(()=>{
     const poll=async()=>{
@@ -254,12 +258,16 @@ export default function App(){
         }
         if(msg.type!=="TRANSACTION") return;
 
+        // Read cap from ref — never stale even after reconnects
+        const cap = maxTxnsRef.current;
         setTransactions(prev=>{
           // Deduplicate by transaction_id — never show the same txn twice
           if(prev.some(t=>t.transaction_id===msg.transaction_id)) return prev;
-          if(prev.length>=maxTxns){setReached(true);return prev;}
-          setReached(false);
+          // Enforce cap using ref value — fixes stale closure bug
+          if(prev.length>=cap) return prev;
           const next=[msg,...prev];
+          // Sync count ref for external checks
+          txnCountRef.current=next.length;
 
           // Chart
           chartBuf.current.push({
@@ -267,7 +275,8 @@ export default function App(){
             prob:msg.fraud_probability,
             fraud:msg.is_fraud?msg.fraud_probability:0,
           });
-          if(chartBuf.current.length>80) chartBuf.current.shift();
+          const chartCap=Math.min(maxTxnsRef.current,80);
+          if(chartBuf.current.length>chartCap) chartBuf.current.shift();
           setChartData([...chartBuf.current]);
 
           // Type counts
@@ -287,7 +296,14 @@ export default function App(){
         });
       };
     }catch{setWsStatus("error");setTimeout(connect,3000);}
-  },[maxTxns]);
+  // Only depends on stable refs now — no maxTxns in dependency array
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[]);
+
+  // Sync reached state outside setState to avoid React 18 batching issues
+  useEffect(()=>{
+    setReached(transactions.length>=maxTxns);
+  },[transactions.length, maxTxns]);
 
   useEffect(()=>{connect();return()=>wsRef.current?.close();},[connect]);
 
@@ -340,7 +356,7 @@ export default function App(){
               {reached&&<span style={{color:"#ef4444",marginLeft:4}}>●</span>}
             </span>
             {[50,100,200,500].map(n=>(
-              <button key={n} onClick={()=>{setMaxTxns(n);clearAll();}} style={{
+              <button key={n} onClick={()=>{if(n!==maxTxns){setMaxTxns(n);clearAll();}}} style={{
                 background:maxTxns===n?"#6366f1":"#111827",
                 border:`1px solid ${maxTxns===n?"#6366f1":"#334155"}`,
                 color:maxTxns===n?"white":"#475569",
